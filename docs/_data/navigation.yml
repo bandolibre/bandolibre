@@ -1,5 +1,5 @@
 main:
-  - title: 'Le <span class="wordmark"><span class="bando">Bando</span>libre</span>'
+  - title: '<span class="wordmark"><span class="bando">Bando</span>libre</span>'
     url: /
   - title: '<span class="wordmark"><span class="bando">Bando</span>PM</span>'
     url: https://bandolibre.github.io/synthetiseur/
