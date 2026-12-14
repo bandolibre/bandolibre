@@ -9,6 +9,9 @@
 		},
 		{
 			"path": "../datasheets"
+		},
+		{
+			"path": "../certification"
 		}
 	],
 	"settings": {
