@@ -78,15 +78,19 @@ PREVIEW_DPI = 600
 PNP_XY_PAIRS = (("Ref X", "Ref Y"), ("Pad X", "Pad Y"), ("Mid X", "Mid Y"))
 
 # Each board has its own independent designator namespace (every board has
-# its own C1, U1, R1...); this letter (plus a copy index when panelizing
-# vertically more than once) disambiguates them once merged, used
+# its own C1, U1, R1...); this numeric board ID (plus a copy index when
+# panelizing vertically more than once) disambiguates them once merged, used
 # consistently for both the pick-and-place and the BOM so a designator in
-# one file always matches the other.
-BOARD_LETTER = {"WingLeft": "L", "WingRight": "R", "MainBoard": "M"}
+# one file always matches the other. Using digits (not letters like _L/_R/_M)
+# keeps every designator's non-digit signature identical across boards --
+# JLCPCB's BOM checker strips digits from designators in a row and flags
+# "There may be multiple types of parts" (unchecking the row) whenever the
+# remaining letter strings differ.
+BOARD_ID = {"WingLeft": "1", "WingRight": "2", "MainBoard": "3"}
 
 
-def designator_prefix(letter, copy_index, vertical_copies):
-    return f"{letter}_" if vertical_copies == 1 else f"{letter}{copy_index}_"
+def designator_suffix(board_id, copy_index, vertical_copies):
+    return f"_{board_id}" if vertical_copies == 1 else f"_{board_id}{copy_index}"
 
 # Some EasyEDA exports (MainBoard's drill file, at least) use the single-line
 # "X..Y..G85X..Y.." canned-slot shorthand for oblong holes, which gerbonara's
@@ -843,9 +847,9 @@ def merge_pnp(offset1, offset2, wl_offsets, wr_offsets, mb_offsets, bom_designat
     vertical_copies = len(wl_offsets)
     # (board name, letter, per-copy within-column offsets, rotation, column's horizontal offset)
     specs = [
-        ("WingLeft", BOARD_LETTER["WingLeft"], wl_offsets, None, (0.0, 0.0)),
-        ("WingRight", BOARD_LETTER["WingRight"], wr_offsets, None, (offset1[0], offset1[1])),
-        ("MainBoard", BOARD_LETTER["MainBoard"], mb_offsets, math.radians(90), (offset2[0], offset2[1])),
+        ("WingLeft", BOARD_ID["WingLeft"], wl_offsets, None, (0.0, 0.0)),
+        ("WingRight", BOARD_ID["WingRight"], wr_offsets, None, (offset1[0], offset1[1])),
+        ("MainBoard", BOARD_ID["MainBoard"], mb_offsets, math.radians(90), (offset2[0], offset2[1])),
     ]
 
     header = idx = des_idx = dev_idx = None
@@ -858,11 +862,11 @@ def merge_pnp(offset1, offset2, wl_offsets, wr_offsets, mb_offsets, bom_designat
             des_idx, dev_idx = idx["Designator"], idx["Device"]
         for i in range(vertical_copies):
             vdx, vdy = v_offsets[i]
-            prefix = designator_prefix(letter, i, vertical_copies)
+            suffix = designator_suffix(letter, i, vertical_copies)
             for row in rows:
                 r = rotate_row(row, idx, rotation) if rotation else row
                 r = shift_row(r, idx, vdx + extra_dx, vdy + extra_dy)
-                r[des_idx] = prefix + r[des_idx]
+                r[des_idx] = r[des_idx] + suffix
                 all_rows.append(r)
 
     out_rows = [row for row in all_rows if row[des_idx] in bom_designators]
@@ -889,10 +893,11 @@ def read_bom(path):
 
 
 def write_bom(path, header, rows):
-    with codecs.open(path, "w", encoding="utf-16") as f:
-        f.write("\t".join(header) + "\n")
-        for row in rows:
-            f.write("\t".join(row) + "\n")
+    # UTF-8 with BOM (utf-8-sig) so JLCPCB decodes Ω cleanly instead of GBK.
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(header)
+        writer.writerows(rows)
 
 
 def merge_bom(vertical_copies=1):
@@ -922,24 +927,55 @@ def merge_bom(vertical_copies=1):
     i_des, i_footprint, i_value = idx["Designator"], idx["Footprint"], idx["Value"]
     i_mfrpart, i_uid = idx["Manufacturer Part"], idx["Unique ID"]
 
+    i_sp = idx["Supplier Part"]
+    boards = (("WingLeft", left_rows), ("WingRight", right_rows), ("MainBoard", main_rows))
+    mfr_to_sp = {
+        r[i_mfrpart]: r[i_sp]
+        for _, rows in boards for r in rows
+        if r[i_mfrpart] and r[i_sp]
+    }
     groups = {}
     order = []
-    boards = (("WingLeft", left_rows), ("WingRight", right_rows), ("MainBoard", main_rows))
     for name, rows in boards:
         for copy_i in range(vertical_copies):
-            prefix = designator_prefix(BOARD_LETTER[name], copy_i, vertical_copies)
+            suffix = designator_suffix(BOARD_ID[name], copy_i, vertical_copies)
             for row in rows:
-                row = list(row)
-                row[i_des] = ",".join(prefix + d for d in row[i_des].split(","))
-                key = (row[i_mfrpart], row[i_footprint], row[i_value], row[i_comment])
-                if key in groups:
-                    existing = groups[key]
-                    existing[i_qty] = str(int(existing[i_qty]) + int(row[i_qty]))
-                    existing[i_des] += "," + row[i_des]
-                    existing[i_uid] += "," + row[i_uid]
-                else:
-                    groups[key] = row
-                    order.append(key)
+                # Split designators by non-digit prefix (e.g. C_ vs CP_, or
+                # EXPR_PEDAL_ vs SUS_PEDAL_) so every BOM row has a single
+                # uniform letter signature -- JLCPCB flags "multiple types of
+                # parts" and unchecks any row that mixes different prefixes.
+                des_list = [d + suffix for d in row[i_des].split(",") if d]
+                uid_list = row[i_uid].split(",") if row[i_uid] else [""] * len(des_list)
+                by_sig = defaultdict(list)
+                for d, u in zip(des_list, uid_list):
+                    by_sig[re.sub(r"\d+", "", d)].append((d, u))
+                for sig, pairs in by_sig.items():
+                    sub = list(row)
+                    if not sub[i_sp] and sub[i_mfrpart] in mfr_to_sp:
+                        sub[i_sp] = mfr_to_sp[sub[i_mfrpart]]
+                    sub[i_qty] = str(len(pairs))
+                    sub[i_des] = ",".join(d for d, _ in pairs)
+                    sub[i_uid] = ",".join(u for _, u in pairs)
+                    # Key by (LCSC Part #, sig) when LCSC Part # is present so
+                    # identical parts with different Comments/Footprint aliases
+                    # (e.g. SC4015SO-N-TR as "G#4/G4" or "SOT-23-Switch" vs
+                    # "SOT-23-3_...") merge into one clean row instead of
+                    # making JLCPCB flag conflicting rows for the same part.
+                    if sub[i_sp]:
+                        key = ("lcsc", sub[i_sp], sig)
+                    else:
+                        key = ("mfr", sub[i_mfrpart], sub[i_footprint], sub[i_value].lower(), sub[i_comment].lower(), sig)
+                    if key in groups:
+                        existing = groups[key]
+                        existing[i_qty] = str(int(existing[i_qty]) + int(sub[i_qty]))
+                        existing[i_des] += "," + sub[i_des]
+                        existing[i_uid] += "," + sub[i_uid]
+                        for j, val in enumerate(sub):
+                            if not existing[j] and val:
+                                existing[j] = val
+                    else:
+                        groups[key] = sub
+                        order.append(key)
 
     out_rows = []
     for i, key in enumerate(order, start=1):
@@ -947,8 +983,17 @@ def merge_bom(vertical_copies=1):
         row[i_no] = str(i)
         out_rows.append(row)
 
+    # Write JLCPCB's clean 4-column BOM format (Comment, Designator, Footprint,
+    # LCSC Part #) as UTF-8 CSV. Keeping EasyEDA's 26 internal columns (notably
+    # Unique ID, which contains duplicate gge... IDs once boards are merged)
+    # causes JLCPCB's importer to flag multi-board rows as ambiguous and leave
+    # them unchecked for manual review.
+    i_sp = idx["Supplier Part"]
+    out_header = ["Comment", "Designator", "Footprint", "LCSC Part #"]
+    jlc_rows = [[r[i_comment], r[i_des], r[i_footprint], r[i_sp]] for r in out_rows]
+
     out_path = OUT_DIR / "BOM_Panel.csv"
-    write_bom(out_path, header, out_rows)
+    write_bom(out_path, out_header, jlc_rows)
     total_parts = sum(int(r[i_qty]) for r in out_rows)
     print(f"wrote {out_path} ({len(out_rows)} line items, {total_parts} total parts)")
 

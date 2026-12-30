@@ -40,6 +40,27 @@ The production files are designed for economical two-layer assembly and were
 ordered from [JLCPCB](https://jlcpcb.com/). Costs can be cut further by
 panelizing the designs into a single order.
 
+**PCB fabrication options:** keep JLCPCB's defaults (including `0.3mm` min via
+and `Castellated Holes = No` — panel mouse-bite holes are non-plated), except:
+
+- **Surface Finish:** switch from `OSP` to **`LeadFree HASL`** (or **`ENIG`**
+  for gold-plated, oxidation-free Tag-Connect programming pads). Avoid `OSP`,
+  which oxidizes quickly after reflow and works poorly for hand-soldering.
+- **Mark on PCB:** **`2D barcode (Serial Number)`** → **Number only** →
+  **Specify Position** to serialize each board in its `2 × 10 mm` solid
+  silkscreen placeholder (on a panel, add a PCB Remark noting each sub-board
+  has a placeholder), or **`Remove Mark`** for a clean silkscreen.
+- **Confirm Production file:** optionally **`Yes`** on a new revision or custom
+  panel to verify mouse-bite routing and serial-number placement before
+  fabrication.
+
+**PCB assembly (PCBA) options:** use the settings below (`Economic`, `Top Side`,
+`Tooling holes = Added by JLCPCB`, `Parts Selection = By Customer`, no stencil,
+and leave boards panelized for shipping). Always double-check part orientations
+in JLCPCB's interactive placement preview at checkout.
+
+<img src="images/jlcpcb_pcba_options.png" width="640" alt="JLCPCB PCBA options" />
+
 
 ### Glue
 
