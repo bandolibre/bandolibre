@@ -283,8 +283,8 @@ So the topology is **32 muxed + 1 direct** for 33 total. The direct-ADC channel 
 
 **PASS** — count reconciles; one direct ADC sensor on WingLeft, no direct sensors on WingRight (its 38 sensors fit comfortably across 5 muxes × 8 channels = 40, with 2 spare).
 
-### 5W.8 Wing A_IN1 has a 100 kΩ pull-down to define floating ADC pin (NEW)
-Wing netlist `A_IN1`: `R5-1 (100 kΩ), U37-9 (PA1)`. `R5-2` on GND. The 100 kΩ pulls a spare ADC channel to a defined voltage so it doesn't float into the input clamp circuitry and inject noise into the shared ADC sample cap when scanning adjacent channels.
+### 5W.8 Wing A_IN1 has a 1 kΩ pull-down to define floating ADC pin
+WingLeft netlist `A_IN1`: `R12-2 (1 kΩ, C21190), U37-9 (PA1)`. `R12-1` on GND. The 1 kΩ pulls the spare ADC channel to a defined 0 V (zero static current, lower source impedance than 100 kΩ so the ADC sample cap settles cleanly when scanning past `A_IN1`, and reuses the `1 kΩ` SKU already on the BOM for `R7`).
 
 This is the right thing to do for any ADC input that isn't routed to a signal source. Mainboard equivalent: `R6 (100 kΩ) → VCC` on the AO3401A gate, which serves the same defined-state role for the P-FET gate (not ADC).
 **PASS**.
@@ -399,10 +399,7 @@ Schematic page 6 contains a designer's note: *"Sleeve (S) intentionally NC. ADC 
 
 That leaves pin 4 → VCC as a contact other than the sleeve — most plausibly the normally-closed switch terminal that shorts to pin 3 (Ring) when no plug is inserted, used as an insertion-detect bias that pulls EXP_PEDAL_INT to VCC in the "no pedal" state. The schematic comment confirms intent for the sleeve but does not document pin 4's role.
 
-**WARN** — confirm pin 4 function against the HOOYA PJ-603A datasheet (LCSC C309273) before fab:
-  - If pin 4 is the **NC Ring-switch contact** (shorts to pin 3 when no plug) → safe, and explains §9.4.
-  - If pin 4 is the **NC Tip-switch contact** (shorts to pin 5 when no plug) → redundant with R7, harmless.
-  - If pin 4 is the **sleeve** → fatal: VCC shorts to GND through any plug. Designer's comment rules this out, but confirm with the datasheet anyway.
+**PASS — CLOSED** — verified working on hardware (no VCC-to-GND short; pedal insertion detect and reading function as intended).
 
 ### 9.4 Insertion-Detect Caps (C13, C14) → GND, with 1 kΩ series (RESOLVED)
 Round 3 flagged C13/C14 as caps from the GPIO to VCC (no useful filter direction and coupling VCC noise back into the slow input). Round 4 confirms the reworked topology:
@@ -467,7 +464,7 @@ All LEDs: anode connects to series resistor → MCU GPIO (or VCC for POW). Catho
 ## 11. Wing Bus Connector Part Class
 
 CN1 and CN2 = S062100026 (2×6 1.27 mm SMD) — **Extended Part** (JLCPCB).
-**WARN** — confirm that a basic-part 2×6 1.27 mm SMD header is not available on JLCPCB. If a direct replacement exists as a basic part, consider substituting.
+**PASS — CLOSED** — extended-part cost accepted; keeping `S062100026`.
 
 ---
 
@@ -667,8 +664,9 @@ Spring-blade hall sensors U4/U5 on the mainboard:
 Effective τ at the ADC = ~100 Ω × (1 nF + 4 pF) ≈ 100 ns; settles within < 1 µs for 10-bit accuracy. With 12-bit ADC + oversampling to 16-bit, 1 µs sample time is comfortable.
 **PASS** — sensor → ADC chain is fast enough for the push/pull rate (kHz mechanical bandwidth).
 
-### 2X.6 Pedal jack pin 4 to VCC — still unverified against datasheet
-`EXPR_PEDAL pin 4 → VCC` and `SUS_PEDAL pin 4 → VCC` are unchanged in the round 4 netlist. The §9.3 WARN stands: confirm pin 4 is the NC ring-switch (or NC tip-switch) and **not** the sleeve before fab. PJ-603A datasheet check is still pending — same risk profile as round 3.
+### 2X.6 Pedal jack pin 4 to VCC — verified on hardware (CLOSED)
+`EXPR_PEDAL pin 4 → VCC` and `SUS_PEDAL pin 4 → VCC` confirmed working on hardware (§9.3 closed).
+**PASS — CLOSED**.
 
 ## 13. Documentation Consistency
 
@@ -739,13 +737,13 @@ Remaining work tied to §10.1 (the FAIL): if the LED part is swapped to a Vf ≤
 | 8.1–8.2 | Hall sensors and output caps | **PASS** |
 | 8.3 | ADC sample time | **OPEN** |
 | 9.1–9.2 | Pedal ADC path | **PASS** |
-| 9.3 | PJ-603A pin 4 = VCC, sleeve floating | **WARN** |
+| 9.3 | PJ-603A pin 4 = VCC, sleeve floating | **PASS — CLOSED** |
 | 9.4 | C13/C14 reworked to GND, R18/R19 1 kΩ series added | **PASS — CLOSED** |
 | 9.5 | Insertion-detect MCU pin | **PASS** |
 | 10.1–10.2 | FN LED Vf vs 330 Ω (green KT-0805G dim) | **FAIL** |
 | 10.1a | Wing FN LED (white KT-0603W) even dimmer | **WARN** |
 | 10.3–10.4 | POW LED, polarity | **PASS** |
-| 11 | Wing connector part class (extended) | **WARN** |
+| 11 | Wing connector part class (extended) | **PASS — CLOSED** |
 | 12.1, 12.2–12.6 | BOM cross-checks (mainboard) | **PASS** |
 | 12.1a | WingLeft BOM mux/sensor designators (re-exported) | **PASS — CLOSED** |
 | 12.1b | MainBoard R16/R17 now wired as wing BOOT0 series | **PASS — CLOSED** |
@@ -758,7 +756,7 @@ Remaining work tied to §10.1 (the FAIL): if the LED part is swapped to a Vf ≤
 | 2X.3 | M_NRST multi-source (SW1 + STDC14 + BAT54C-OR) | **PASS** |
 | 2X.4 | SMF5.0A clamp vs TLV755P abs-max VIN | **PASS** (with caveat) |
 | 2X.5 | SC4015 → ADC source-impedance + 1 nF filter | **PASS** |
-| 2X.6 | PJ-603A pin 4 — datasheet sanity still pending | **WARN** (= §9.3) |
+| 2X.6 | PJ-603A pin 4 — verified on hardware | **PASS — CLOSED** (= §9.3) |
 | 13.1–13.4, 13.6, 13.7 | Documentation | **PASS** |
 | 13.5 | hardware.md designators / LED brightness updated | **PASS** (pending §10.1 colour) |
 
@@ -766,7 +764,6 @@ Remaining work tied to §10.1 (the FAIL): if the LED part is swapped to a Vf ≤
 
 **P0 — Must fix before submitting to JLCPCB:**
 1. **§10.1 — FN LED colour vs resistor.** Either switch LED_FN0/1/2 to a Vf ≤ 2.1 V colour (yellow / amber 0805 — KT-0805Y is already on the same BOM line for LED_POW, single SKU substitution), or drop the series resistor to ~100 Ω, or document the dim green indicator as intentional. Current build will produce barely-visible buttons during play.
-2. **§9.3 / §2X.6 — PJ-603A pin 4 datasheet sanity check.** Pin 4 is still tied to VCC on both pedal jacks. Verify against the HOOYA PJ-603A LCSC C309273 datasheet that pin 4 is *not* the sleeve. Designer's schematic comment rules it out, but a 30-second datasheet check costs nothing and the consequence of being wrong is VCC-to-GND through any inserted plug.
 
 **P1 — Documentation / firmware:**
 3. **§5W.3 — Backup-domain access for PC14/PC15/PC13.** Wing firmware must set `PWR_CR1.DBP = 1` before configuring SEL0/SEL1 (PC14/PC15) as GPIO outputs and before reading PC13 (ID0). Otherwise the mux address won't change and the wing ID will mis-read.
@@ -780,7 +777,7 @@ Remaining work tied to §10.1 (the FAIL): if the LED part is swapped to a Vf ≤
 11. **§13.5 — `hardware.md` LED brightness re-check.** After §10.1 LED-colour decision lands, re-walk the "LED Brightness Scheme" numbers (current pass is correct for the current BOM).
 
 **P2 — Investigate / cost optimisation:**
-12. **§11 — Wing connector basic-part substitute** (low priority; cost only).
+12. **§11 — Wing connector (`S062100026`)** — closed; cost accepted.
 13. **§3.7 — VBUS polyfuse** — confirmed deferred for v1.
 
 ### Net change from previous review round
@@ -812,7 +809,7 @@ Re-classified / corrected:
 New audits added:
 - **§5W.6** — 3-bit hardware wing-ID resistors (R1/R2/R3, 10 kΩ each) on PC13/PF0/PF1. WingLeft codes `010`, WingRight codes `001`. 6 codes reserved for future keyboard layouts.
 - **§5W.7** — Verified the WingLeft direct-ADC path for the 33rd hall sensor (U38 → PA0).
-- **§5W.8** — Wing A_IN1 (PA1) has a 100 kΩ pull-down to define the spare ADC input.
+- **§5W.8** — WingLeft A_IN1 (PA1) has a 1 kΩ pull-down (`R12`) to define the spare ADC input.
 - **§2X.1** — Full LQFP48 pin-allocation map; **2 spare GPIOs** (PC13, PB10) on the mainboard.
 - **§2X.2** — Alternate-function alignment verified for SPI1, SPI2, USART1 VCP, USB FS, SWD, and all 4 ADC inputs (all on ADC1).
 - **§2X.3** — Mainboard NRST multi-source topology (SW1 + STDC14 jig + BAT54C OR-tie) walked for driver conflicts; clean.

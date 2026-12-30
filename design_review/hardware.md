@@ -254,7 +254,7 @@ The motherboard also controls wing **NRST** (CN1/CN2 pin 4, open-drain via BAT54
 
 **Other bootloader interfaces on the wing.** The bootloader watches all its interfaces after reset and locks onto the first one that receives a valid start byte, so a noisy receive pin could capture it before the motherboard talks over SPI:
 
-- **USART1 RX (PA10, `PGM_USART_RX`)** floats when no STLINK is attached. **OPEN:** add an external 10 kΩ pull-up to 3.3 V so it idles high.
+- **USART1 RX (PA10, `PGM_USART_RX`)** — **resolved for v1.0:** per ST AN2606 (Table 108), the STM32G474 system bootloader already configures `PA10` in pull-up mode (~40 kΩ internal pull-up), so no external resistor is needed on the PCB. In normal application firmware, enable the internal pull-up (`GPIO_PULLUP`) on `PA10` so it does not float when no STLINK is attached.
 - **USART2 RX (PA3)** is the analog input `A_IN3`, which cannot take a pull-up. It stays quiet because the Hall rail is off during reset and in the bootloader (P-FET gate pulled high, §"Hall sensor power gating"), so the sensors behind the muxes are unpowered.
 - **SPI2 (PB12 `LED_FN0`, PB13 `SW_FN0`)** needs a sync byte with a clocked NSS frame; a stray press of the wing FN button during an update is the only realistic trigger. Avoid touching the wing while updating.
 
@@ -278,10 +278,10 @@ Both wings run the same firmware on the same pinout (`code/wing-g474/wing-g474.i
 | `READY` | PB7 (output) | |
 | `LED_FN0`, `SW_FN0` | PB12 (output), PB13 (input, pull-up) | |
 | BOOT0 | PB8 (input) | |
-| Console USART1 | PB6 TX, PA10 RX | STLINK VCP via STDC14 |
+| Console USART1 | PB6 TX, PA10 RX (pull-up) | STLINK VCP via STDC14 |
 | SWD / SWO, `PGM_DETECT` | PA13, PA14, PB3; PA15 (input, pull-up) | |
 
 **Why the select lines and the ID straps swapped places.** PC13–PC15 are supplied through the backup-domain power switch: as outputs they sink only ~3 mA and are rated for 2 MHz into 30 pF (DS12288). Each select line fans out to every mux on the wing, and its edge is on the critical path of each scan step (the firmware waits `mux_settle_ns` after every change), so the weak drive showed up as slow, ringing edges. PF0/PF1 (free, since there is no HSE crystal) are normal I/Os, and the ID straps, read once at boot, lose nothing on the backup-domain pins. Keep the select outputs at low speed: a normal pin at low speed already switches in tens of ns, far below the settle time, and faster edges into the mux inputs couple noise into the analog lines right before sampling.
 
-**Pending.** This assignment is the next wing PCB revision. The netlists in `export/` still have the earlier layout (SPI MISO/MOSI on PB4/PB5, `A_IN2`/`A_IN3` on PA6/PA7, `SEL0`/`SEL1` on PC14/PC15, `ID1`/`ID2` on PF0/PF1). Re-run `check_ioc_netlist.py` once the board is updated. The wing firmware must also follow: regenerate `Core/` from the `.ioc`, and in `app/app.cc` set ADC1 to channels 3/4 and ADC2 to channels 1/2, ordering `adcs[]` as ADC2, ADC1, ADC3… so key ids stay the same.
+**Pending.** This assignment is the next wing PCB revision. The netlists in `export/` still have the earlier layout (SPI MISO/MOSI on PB4/PB5, `A_IN2`/`A_IN3` on PA6/PA7, `SEL0`/`SEL1` on PC14/PC15, `ID1`/`ID2` on PF0/PF1). Re-run `check_ioc_netlist.py` once the board is updated. The wing firmware must also follow: enable `GPIO_PULLUP` on `PA10` (`USART1_RX`) in `.ioc`, regenerate `Core/` from the `.ioc`, and in `app/app.cc` set ADC1 to channels 3/4 and ADC2 to channels 1/2, ordering `adcs[]` as ADC2, ADC1, ADC3… so key ids stay the same.
 
